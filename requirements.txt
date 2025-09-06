@@ -1,0 +1,7 @@
+feedparser
+pymongo
+boto3
+playwright
+beautifulsoup4
+requests
+pyyaml
