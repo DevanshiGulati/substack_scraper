@@ -4,6 +4,33 @@ import requests
 from minio import Minio
 from minio.error import S3Error
 from pymongo import MongoClient
+from transformers import pipeline
+
+# Load Hugging Face sentiment analysis model once
+sentiment_model = pipeline(
+    "sentiment-analysis",
+    model="cardiffnlp/twitter-roberta-base-sentiment-latest"
+)
+
+def analyze_sentiment(text: str) -> dict:
+    """
+    Run transformer sentiment analysis on text.
+    Returns a dict with label and confidence score.
+    """
+    if not text or not text.strip():
+        return {"label": "unknown", "score": 0.0}
+
+    try:
+        # Truncate text to 512 characters to avoid model overload
+        result = sentiment_model(text[:512])[0]
+        sentiment = result["label"].lower()   # 'positive', 'negative', 'neutral'
+        confidence = round(float(result["score"]), 4)
+    except Exception as e:
+        print(f"⚠️ Sentiment analysis failed: {e}")
+        sentiment = "unknown"
+        confidence = 0.0
+
+    return {"label": sentiment, "score": confidence}
 
 
 def make_hash(value: str) -> str:
@@ -17,10 +44,16 @@ class MongoStore:
         self.collection = self.client[database][collection]
 
     def insert_post(self, post: dict):
-        """Insert post if not already present."""
+        """Insert post with sentiment if not already present."""
         post_id = make_hash(post["link"])
         if not self.collection.find_one({"_id": post_id}):
             post["_id"] = post_id
+
+            # Run transformer sentiment analysis via helper function
+            sentiment_result = analyze_sentiment(post.get("content", ""))
+            post["sentiment"] = sentiment_result["label"]
+            post["confidence"] = sentiment_result["score"]
+
             self.collection.insert_one(post)
             return True
         return False

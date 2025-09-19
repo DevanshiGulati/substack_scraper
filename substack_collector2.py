@@ -5,9 +5,9 @@ import logging
 import argparse
 import yaml
 from bs4 import BeautifulSoup
-from storage2 import MongoStore, MinioStore, make_hash
 from urllib.parse import urlparse
 import os
+from storage2 import MongoStore, MinioStore, make_hash, analyze_sentiment
 
 logging.basicConfig(level=logging.INFO,
                     format="%(asctime)s | %(levelname)s | %(message)s")
@@ -37,6 +37,8 @@ async def process_feed(session, feed_url, mongo, minio):
         content = entry.get("content", [{}])[0].get("value", entry.get("summary", ""))
         soup = BeautifulSoup(content, "html.parser")
         text_content = soup.get_text(separator="\n", strip=True)
+        
+        sentiment_label, confidence_score = analyze_sentiment(text_content)
 
         # Extract images/media
         media_urls = []
@@ -55,7 +57,9 @@ async def process_feed(session, feed_url, mongo, minio):
             "published": entry.get("published", ""),
             "content": text_content,
             "content_hash": content_hash,
-            "media": []
+            "media": [],
+            "sentiment": sentiment_label,
+            "confidence": confidence_score 
         }
 
         # Upload media to MinIO
@@ -66,7 +70,11 @@ async def process_feed(session, feed_url, mongo, minio):
             if stored_path:
                 post["media"].append(stored_path)
 
-        mongo.insert_post(post)
+        if mongo.insert_post(post):
+           logger.info(f"✅ Inserted post '{post['title']}' with sentiment {post['sentiment']} (confidence: {post['confidence']})")
+        else:
+           logger.info(f"⚠️ Skipped duplicate: {post['title']}")
+
 
 
 async def main(config_path):
