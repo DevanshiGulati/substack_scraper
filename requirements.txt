@@ -1,7 +1,8 @@
 feedparser
 pymongo
 boto3
-playwright
+transformers
+torch
 beautifulsoup4
 requests
 pyyaml
